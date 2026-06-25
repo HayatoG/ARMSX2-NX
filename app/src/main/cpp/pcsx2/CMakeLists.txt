@@ -670,6 +670,11 @@ if(USE_VULKAN)
 	)
 	target_link_libraries(PCSX2_FLAGS INTERFACE vulkan-headers glslang)
 	target_include_directories(PCSX2_FLAGS INTERFACE ${SHADERC_INCLUDE_DIR})
+	if(HORIZON)
+		# Enables VkViSurfaceCreateInfoNN / vkCreateViSurfaceNN (vulkan_vi.h) for the
+		# switch-nvk VK_NN_vi_surface WSI.
+		target_compile_definitions(PCSX2_FLAGS INTERFACE VK_USE_PLATFORM_VI_NN)
+	endif()
 endif()
 
 set(pcsx2GSMetalShaders
@@ -888,11 +893,13 @@ if(HORIZON)
 	list(REMOVE_ITEM pcsx2DEV9Sources DEV9/pcap_io.cpp)
 	list(APPEND pcsx2GSSources GS/Renderers/Null/GSDeviceNull.cpp)
 	list(APPEND pcsx2GSHeaders GS/Renderers/Null/GSDeviceNull.h)
-	# deko3d renderer
-	list(APPEND pcsx2GSSources GS/Renderers/DK3D/GSDeviceDK.cpp)
-	list(APPEND pcsx2GSHeaders GS/Renderers/DK3D/GSDeviceDK.h)
-	list(APPEND pcsx2GSSources GS/Renderers/DK3D/GSTextureDK.cpp)
-	list(APPEND pcsx2GSHeaders GS/Renderers/DK3D/GSTextureDK.h)
+	# deko3d renderer (fallback; primary HW backend is Vulkan via switch-nvk)
+	if(USE_DEKO3D)
+		list(APPEND pcsx2GSSources GS/Renderers/DK3D/GSDeviceDK.cpp)
+		list(APPEND pcsx2GSHeaders GS/Renderers/DK3D/GSDeviceDK.h)
+		list(APPEND pcsx2GSSources GS/Renderers/DK3D/GSTextureDK.cpp)
+		list(APPEND pcsx2GSHeaders GS/Renderers/DK3D/GSTextureDK.h)
+	endif()
 endif()
 
 if(APPLE)

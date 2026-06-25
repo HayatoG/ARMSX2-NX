@@ -204,7 +204,16 @@ GSRendererType GSUtil::GetPreferredRenderer()
 	static GSRendererType preferred_renderer = GSRendererType::Auto;
 	if (preferred_renderer == GSRendererType::Auto)
 	{
-#if defined(__APPLE__)
+#if defined(__SWITCH__)
+		// Switch: prefer Vulkan (switch-nvk); fall back to deko3d if Vulkan is unavailable.
+#if defined(ENABLE_VULKAN)
+		preferred_renderer = GSRendererType::VK;
+#elif defined(ENABLE_DK3D)
+		preferred_renderer = GSRendererType::DK3D;
+#else
+		preferred_renderer = GSRendererType::SW;
+#endif
+#elif defined(__APPLE__)
 		// Mac: Prefer Metal hardware.
 		preferred_renderer = GSRendererType::Metal;
 #elif defined(_WIN32) && defined(_M_ARM64)

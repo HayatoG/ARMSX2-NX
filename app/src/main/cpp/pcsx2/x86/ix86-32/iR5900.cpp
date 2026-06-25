@@ -60,6 +60,7 @@ void eeRecNotifyFastmemLiteUnsafe()
 	if (!eeRecFastmemLiteOK)
 		return;
 
+	Console.WriteLn("[FastmemLite] DISABLED: game TLB-mapped the low 32MB; reverting to software vtlb (slow).");
 	eeRecFastmemLiteOK = false;
 	eeRecNeedsReset = true;
 	eeRecExitRequested = true;
@@ -677,11 +678,16 @@ static void eeReportSwitchSMC()
 	if ((now - last_ticks) < GetTickFrequency())
 		return;
 
-	Console.WriteLn("[EE SMC] clears=%llu (hits=%llu) discards=%llu resets=%llu / sec",
+	Console.WriteLn("[EE SMC] clears=%llu (hits=%llu) discards=%llu resets=%llu / sec | FastmemLite=%s",
 		(unsigned long long)(s_smc_clear_calls - last_calls),
 		(unsigned long long)(s_smc_clear_hits - last_hits),
 		(unsigned long long)(s_smc_block_discards - last_discards),
-		(unsigned long long)(s_smc_rec_resets - last_resets));
+		(unsigned long long)(s_smc_rec_resets - last_resets),
+#ifdef __SWITCH__
+		eeRecFastmemLiteOK ? "ON" : "OFF");
+#else
+		"n/a");
+#endif
 
 	last_ticks = now;
 	last_calls = s_smc_clear_calls;

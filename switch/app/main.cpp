@@ -6,6 +6,11 @@
 #include "common/FileSystem.h"
 #include "common/Path.h"
 
+#include <cstdlib> // setenv
+#include <cstdio>  // FILE, fopen
+#include <dirent.h>
+#include <sys/stat.h>
+
 #include "pcsx2/Config.h"
 #include "pcsx2/Host.h"
 #include "pcsx2/INISettingsInterface.h"
@@ -148,7 +153,7 @@ namespace
 			VMManager::SetDefaultSettings(*s_settings_interface, true, true, true, true, true);
 
 			s_settings_interface->SetStringValue("Filenames", "Game", "");
-			s_settings_interface->SetIntValue("EmuCore/GS", "Renderer", static_cast<int>(GSRendererType::DK3D));
+			s_settings_interface->SetIntValue("EmuCore/GS", "Renderer", static_cast<int>(GSRendererType::VK));
 			s_settings_interface->SetStringValue("EmuCore/GS", "AspectRatio", "4:3");
 			s_settings_interface->SetIntValue("EmuCore/GS", "deinterlace_mode", static_cast<int>(GSInterlaceMode::Off));
 			s_settings_interface->SetStringValue("SPU2/Output", "Backend", "Horizon");
@@ -180,6 +185,45 @@ namespace
 		else
 			ERROR_LOG("VMManager::Initialize() failed for the launch image");
 	}
+
+	// Recursively copy a directory tree. Works with a romfs:/ source and an sdmc:/ destination
+	// (devkitPro newlib supports opendir/readdir/stat/fopen on both). Used to extract the
+	// resources bundled in the .nro to the SD on first boot, so a fresh install is just the .nro.
+	void CopyTree(const std::string& src_dir, const std::string& dst_dir)
+	{
+		mkdir(dst_dir.c_str(), 0777);
+		DIR* d = opendir(src_dir.c_str());
+		if (!d)
+			return;
+		for (struct dirent* e = readdir(d); e != nullptr; e = readdir(d))
+		{
+			const std::string name = e->d_name;
+			if (name == "." || name == "..")
+				continue;
+			const std::string s = src_dir + "/" + name;
+			const std::string t = dst_dir + "/" + name;
+			struct stat st;
+			if (stat(s.c_str(), &st) == 0 && S_ISDIR(st.st_mode))
+			{
+				CopyTree(s, t);
+				continue;
+			}
+			FILE* in = std::fopen(s.c_str(), "rb");
+			if (!in)
+				continue;
+			FILE* out = std::fopen(t.c_str(), "wb");
+			if (out)
+			{
+				char buf[16384];
+				size_t n;
+				while ((n = std::fread(buf, 1, sizeof(buf), in)) > 0)
+					std::fwrite(buf, 1, n, out);
+				std::fclose(out);
+			}
+			std::fclose(in);
+		}
+		closedir(d);
+	}
 } // namespace
 
 void Host::CommitBaseSettingChanges()
@@ -191,6 +235,13 @@ void Host::CommitBaseSettingChanges()
 
 int main(int argc, char** argv)
 {
+	// switch-nvk (NVK on GM20B/Maxwell) gates physical-device exposure behind this env var;
+	// without it vkEnumeratePhysicalDevices returns 0 GPUs. Mirrors the proven smoke setup.
+	// Must be set before the Vulkan backend creates its instance.
+	setenv("NVK_I_WANT_A_BROKEN_VULKAN_DRIVER", "1", 1);
+	setenv("MESA_SHADER_CACHE_DISABLE", "1", 1); // Mesa's on-disk cache misbehaves on FsFs
+	setenv("MESA_LOG_FILE", "sdmc:/switch/armsx2/mesa.log", 1);
+
 	const bool have_socket = R_SUCCEEDED(socketInitializeDefault());
 	if (have_socket)
 		nxlinkStdio();
@@ -207,14 +258,28 @@ int main(int argc, char** argv)
 	INFO_LOG("================ ARMSX2-NX ================");
 	INFO_LOG("Logging to {}", LOG_PATH);
 
-	// Mount the romfs so Deko3D can load its shaders
+	// Mount the romfs (bundles the PCSX2 resources; also DK3D .dksh shaders when built with deko3d)
 	const bool have_romfs = R_SUCCEEDED(romfsInit());
 	if (!have_romfs)
-		ERROR_LOG("romfsInit() failed. Deko3d shaders will be unavailable. Things will be broken");
+		ERROR_LOG("romfsInit() failed; bundled resources unavailable. Ensure resources exist on the SD.");
 
 	EmuFolders::AppRoot = ARMSX2_ROOT;
 	EmuFolders::DataRoot = ARMSX2_ROOT;
 	EmuFolders::SetResourcesDirectory();
+
+	// Self-contained install: the .nro bundles the PCSX2 resources in its romfs. Extract them to
+	// the SD on first boot if missing, so a fresh install only needs the .nro (+ user BIOS + games).
+	if (have_romfs)
+	{
+		const std::string res_marker = Path::Combine(EmuFolders::Resources,
+			"shaders" FS_OSPATH_SEPARATOR_STR "vulkan" FS_OSPATH_SEPARATOR_STR "tfx.glsl");
+		if (!FileSystem::FileExists(res_marker.c_str()))
+		{
+			INFO_LOG("Resources not found on SD; extracting bundled resources from romfs to {}", EmuFolders::Resources);
+			CopyTree("romfs:/resources", EmuFolders::Resources);
+		}
+	}
+
 	SetupSettings();
 
 	INFO_LOG("BIOS directory: {}", EmuFolders::Bios);

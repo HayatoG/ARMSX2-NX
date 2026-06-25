@@ -24,7 +24,10 @@ if(NOT APPLE AND NOT HORIZON)
 	option(USE_OPENGL "Enable OpenGL GS renderer" ON)
 endif()
 if(HORIZON)
-	option(USE_VULKAN "Enable Vulkan GS renderer" OFF)
+	# Switch: Vulkan via the switch-nvk (NVK) driver is the primary HW backend.
+	# deko3d (DK3D) is kept buildable as a fallback via USE_DEKO3D.
+	option(USE_VULKAN "Enable Vulkan GS renderer" ON)
+	option(USE_DEKO3D "Enable deko3d GS renderer (Switch fallback)" ON)
 else()
 	option(USE_VULKAN "Enable Vulkan GS renderer" ON)
 endif()
@@ -256,6 +259,10 @@ endif()
 
 if(USE_VULKAN)
 	list(APPEND PCSX2_DEFS ENABLE_VULKAN)
+endif()
+
+if(USE_DEKO3D)
+	list(APPEND PCSX2_DEFS ENABLE_DK3D)
 endif()
 
 if(X11_API)

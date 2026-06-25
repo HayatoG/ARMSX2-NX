@@ -21,6 +21,8 @@
 
 #include "HorizonHost.h"
 
+#include "common/Horizon/Horizon.h" // nwindowGetDefault(), nwindowGetDimensions()
+
 #include <atomic>
 #include <condition_variable>
 #include <cstring>
@@ -79,7 +81,24 @@ bool HorizonHost::IsExitRequested()
 // Stubbed render window
 std::optional<WindowInfo> Host::AcquireRenderWindow(bool recreate_window)
 {
-	// GSDeviceNull owns the libnx framebuffer and presents itself.
+	// The Vulkan backend (switch-nvk) needs a real VI surface built from the libnx nwindow.
+	// deko3d and Null grab/own the nwindow themselves and expect a surfaceless window.
+	if (GSConfig.Renderer == GSRendererType::VK)
+	{
+		NWindow* nw = nwindowGetDefault();
+		u32 width = 1280, height = 720;
+		nwindowGetDimensions(nw, &width, &height);
+
+		WindowInfo wi;
+		wi.type = WindowInfo::Type::Vi;
+		wi.window_handle = nw;
+		wi.surface_width = width;
+		wi.surface_height = height;
+		wi.surface_scale = 1.0f;
+		wi.surface_refresh_rate = 60.0f;
+		return wi;
+	}
+
 	WindowInfo wi;
 	wi.type = WindowInfo::Type::Surfaceless;
 	return wi;

@@ -32,6 +32,11 @@ extern "C" {
 #undef VULKAN_DEVICE_ENTRY_POINT
 #undef VULKAN_INSTANCE_ENTRY_POINT
 #undef VULKAN_MODULE_ENTRY_POINT
+
+#ifdef __SWITCH__
+// The statically-linked switch-nvk ICD exports this; used to bootstrap the loaderless driver.
+VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vk_icdGetInstanceProcAddr(VkInstance instance, const char* pName);
+#endif
 }
 
 void Vulkan::ResetVulkanLibraryFunctionPointers()
@@ -49,11 +54,41 @@ static DynamicLibrary s_vulkan_library;
 
 bool Vulkan::IsVulkanLibraryLoaded()
 {
+#ifdef __SWITCH__
+	// Statically-linked NVK: "loaded" once the bootstrap set the module entry points.
+	return vkGetInstanceProcAddr != nullptr;
+#else
 	return s_vulkan_library.IsOpen();
+#endif
 }
 
 bool Vulkan::LoadVulkanLibrary(Error* error)
 {
+#ifdef __SWITCH__
+	// switch-nvk (NVK) is linked statically and is loaderless: there is no libvulkan.so to dlopen.
+	// The ICD exports vk_icdGetInstanceProcAddr; bootstrap every module entry point through it.
+	// (vk_icdGetInstanceProcAddr is declared at file scope below — extern "C" can't be declared in a function body.)
+	vkGetInstanceProcAddr = reinterpret_cast<PFN_vkGetInstanceProcAddr>(&vk_icdGetInstanceProcAddr);
+
+	// vkGetInstanceProcAddr(VK_NULL_HANDLE, name) only resolves the GLOBAL entry points
+	// (vkCreateInstance, vkEnumerateInstance*). Instance-level module functions such as
+	// vkDestroyInstance return NULL until a VkInstance exists — they are resolved later in
+	// LoadVulkanInstanceFunctions(). So load what we can here and only require the globals.
+#define VULKAN_MODULE_ENTRY_POINT(name, required) \
+	name = reinterpret_cast<PFN_##name>(vkGetInstanceProcAddr(VK_NULL_HANDLE, #name));
+#include "VKEntryPoints.inl"
+#undef VULKAN_MODULE_ENTRY_POINT
+
+	if (!vkCreateInstance || !vkEnumerateInstanceExtensionProperties)
+	{
+		ERROR_LOG("Vulkan: NVK bootstrap failed to resolve global entry points (vkCreateInstance / "
+				  "vkEnumerateInstanceExtensionProperties).");
+		ResetVulkanLibraryFunctionPointers();
+		return false;
+	}
+
+	return true;
+#else
 	pxAssertRel(!s_vulkan_library.IsOpen(), "Vulkan module is not loaded.");
 
 	// Check for custom driver path from config
@@ -225,12 +260,15 @@ bool Vulkan::LoadVulkanLibrary(Error* error)
 	}
 
 	return true;
+#endif // __SWITCH__
 }
 
 void Vulkan::UnloadVulkanLibrary()
 {
 	ResetVulkanLibraryFunctionPointers();
+#ifndef __SWITCH__
 	s_vulkan_library.Close();
+#endif
 }
 
 bool Vulkan::LoadVulkanInstanceFunctions(VkInstance instance)
@@ -249,6 +287,15 @@ bool Vulkan::LoadVulkanInstanceFunctions(VkInstance instance)
 	LoadFunction(reinterpret_cast<PFN_vkVoidFunction*>(&name), #name, required);
 #include "VKEntryPoints.inl"
 #undef VULKAN_INSTANCE_ENTRY_POINT
+
+#ifdef __SWITCH__
+	// Resolve instance-level MODULE entry points (e.g. vkDestroyInstance) that the loaderless
+	// NVK bootstrap could not get from vkGetInstanceProcAddr(VK_NULL_HANDLE, ...).
+#define VULKAN_MODULE_ENTRY_POINT(name, required) \
+	if (!name) name = reinterpret_cast<PFN_##name>(vkGetInstanceProcAddr(instance, #name));
+#include "VKEntryPoints.inl"
+#undef VULKAN_MODULE_ENTRY_POINT
+#endif
 
 	return !required_functions_missing;
 }

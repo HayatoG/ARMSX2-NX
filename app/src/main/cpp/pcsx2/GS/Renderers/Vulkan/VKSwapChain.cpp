@@ -146,6 +146,28 @@ VkSurfaceKHR VKSwapChain::CreateVulkanSurface(VkInstance instance, VkPhysicalDev
     }
 #endif
 
+#if defined(VK_USE_PLATFORM_VI_NN)
+	if (wi->type == WindowInfo::Type::Vi)
+	{
+		VkViSurfaceCreateInfoNN surface_create_info = {
+			VK_STRUCTURE_TYPE_VI_SURFACE_CREATE_INFO_NN, // VkStructureType            sType
+			nullptr, // const void*                pNext
+			0, // VkViSurfaceCreateFlagsNN   flags
+			wi->window_handle // void* (NWindow*)           window
+		};
+
+		VkSurfaceKHR surface;
+		VkResult res = vkCreateViSurfaceNN(instance, &surface_create_info, nullptr, &surface);
+		if (res != VK_SUCCESS)
+		{
+			LOG_VULKAN_ERROR(res, "vkCreateViSurfaceNN failed: ");
+			return VK_NULL_HANDLE;
+		}
+
+		return surface;
+	}
+#endif
+
 	return VK_NULL_HANDLE;
 }
 

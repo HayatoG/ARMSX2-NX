@@ -226,6 +226,10 @@ bool GSDeviceVK::SelectInstanceExtensions(ExtensionList* extension_list, const W
         !SupportsExtension(VK_KHR_ANDROID_SURFACE_EXTENSION_NAME, true))
         return false;
 #endif
+#if defined(VK_USE_PLATFORM_VI_NN)
+	if (wi.type == WindowInfo::Type::Vi && !SupportsExtension(VK_NN_VI_SURFACE_EXTENSION_NAME, true))
+		return false;
+#endif
 
 	// VK_EXT_debug_utils
 	if (enable_debug_utils && !SupportsExtension(VK_EXT_DEBUG_UTILS_EXTENSION_NAME, false))
