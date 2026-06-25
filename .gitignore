@@ -37,3 +37,8 @@ app/src/main/cpp/3rdparty/discord_social_sdk/discordpp.h
 # External libs
 app/libs/discord_partner_sdk.aar
 macos
+# Local PS2 BIOS dumps — copyrighted, never commit/publish
+ps2-bios-all-bios/
+*.MEC
+*.NVM
+*.EROM
