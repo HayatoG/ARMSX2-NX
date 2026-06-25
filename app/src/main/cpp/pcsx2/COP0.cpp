@@ -5,7 +5,21 @@
 #include "COP0.h"
 
 #ifdef __SWITCH__
-// Games should never use the TLB on this section, but if they do, fall back to regular TLB everywhere.
+// FastmemLite assumes the low 32MB of EE RAM is identity-mapped (vaddr == paddr), so it can
+// reach it directly via RFASTMEMBASE + (vaddr & 0x01FFFFFF) without a vtlb lookup.
+//
+// A game writing a TLB entry that *remaps* that range to a different physical page breaks the
+// assumption, so we must fall back to the software vtlb. But an *identity* map (vaddr == paddr,
+// commonly done only to set a cache mode) keeps the assumption valid - in that case FastmemLite
+// stays correct and we leave it enabled. Only a genuine remap disables it.
+static __fi void eeFmlCheckTlbMap(u32 vaddr, u32 paddr)
+{
+	if ((vaddr & 0x7E000000u) == 0 && paddr != (vaddr & 0x01FFFFFFu))
+		eeRecNotifyFastmemLiteUnsafe();
+}
+
+// The scratchpad shadows whatever vaddr it lands on; if that's inside the low 32MB it hides EE RAM
+// from FastmemLite regardless of any physical address, so always fall back in that case.
 static __fi void eeFmlCheckTlbPage(u32 vaddr)
 {
 	if ((vaddr & 0x7E000000u) == 0)
@@ -271,7 +285,7 @@ void MapTLB(const tlbs& t, int i)
 					memSetPageAddr(addr << 12, t.PFN0() + ((addr - saddr) << 12));
 					Cpu->Clear(addr << 12, 0x400);
 #ifdef __SWITCH__
-					eeFmlCheckTlbPage(addr << 12);
+					eeFmlCheckTlbMap(addr << 12, t.PFN0() + ((addr - saddr) << 12));
 #endif
 				}
 			}
@@ -290,7 +304,7 @@ void MapTLB(const tlbs& t, int i)
 					memSetPageAddr(addr << 12, t.PFN1() + ((addr - saddr) << 12));
 					Cpu->Clear(addr << 12, 0x400);
 #ifdef __SWITCH__
-					eeFmlCheckTlbPage(addr << 12);
+					eeFmlCheckTlbMap(addr << 12, t.PFN1() + ((addr - saddr) << 12));
 #endif
 				}
 			}
@@ -335,7 +349,7 @@ void UnmapTLB(const tlbs& t, int i)
 				memClearPageAddr(addr << 12);
 				Cpu->Clear(addr << 12, 0x400);
 #ifdef __SWITCH__
-				eeFmlCheckTlbPage(addr << 12);
+				eeFmlCheckTlbMap(addr << 12, t.PFN0() + ((addr - saddr) << 12));
 #endif
 			}
 		}
@@ -354,7 +368,7 @@ void UnmapTLB(const tlbs& t, int i)
 				memClearPageAddr(addr << 12);
 				Cpu->Clear(addr << 12, 0x400);
 #ifdef __SWITCH__
-				eeFmlCheckTlbPage(addr << 12);
+				eeFmlCheckTlbMap(addr << 12, t.PFN1() + ((addr - saddr) << 12));
 #endif
 			}
 		}
