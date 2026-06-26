@@ -240,20 +240,19 @@ int main(int argc, char** argv)
 	// Must be set before the Vulkan backend creates its instance.
 	setenv("NVK_I_WANT_A_BROKEN_VULKAN_DRIVER", "1", 1);
 	setenv("MESA_SHADER_CACHE_DISABLE", "1", 1); // Mesa's on-disk cache misbehaves on FsFs
-	setenv("MESA_LOG_FILE", "sdmc:/switch/armsx2/mesa.log", 1);
+	// Perf test build: all logging silenced. No MESA_LOG_FILE (no SD I/O), no nxlink stdio redirect.
 
+	// Socket left up so nxlink can still push the .nro, but stdout/stderr are NOT redirected.
 	const bool have_socket = R_SUCCEEDED(socketInitializeDefault());
-	if (have_socket)
-		nxlinkStdio();
 
 	mkdir("sdmc:/switch", 0777);
 	mkdir(ARMSX2_ROOT, 0777);
 	mkdir(GAMES_DIR, 0777);
 
-	Log::SetTimestampsEnabled(true);
-	Log::SetConsoleOutputLevel(LOGLEVEL_INFO);
-	if (!Log::SetFileOutputLevel(LOGLEVEL_WARNING, LOG_PATH))
-		std::fprintf(stderr, "WARNING: could not open SD log file %s\n", LOG_PATH);
+	// Perf test build: silence everything (no console, no SD file log).
+	Log::SetTimestampsEnabled(false);
+	Log::SetConsoleOutputLevel(LOGLEVEL_NONE);
+	Log::SetFileOutputLevel(LOGLEVEL_NONE, LOG_PATH);
 
 	INFO_LOG("================ ARMSX2-NX ================");
 	INFO_LOG("Logging to {}", LOG_PATH);
